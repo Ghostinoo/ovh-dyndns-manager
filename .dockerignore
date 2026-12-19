@@ -1,0 +1,11 @@
+.git
+.github
+.cache
+bin
+coverage.out
+config.yml
+config.example.yml
+docker-compose.yml
+Makefile
+README.md
+secrets

@@ -1,0 +1,44 @@
+# Example Compose deployment.
+#
+# Before starting:
+#   1. cp config.example.yml config.yml and edit it (never put credentials in it)
+#   2. mkdir -p secrets
+#      printf '%s' '<dynhost-username>' > secrets/ovh_dynhost_username
+#      printf '%s' '<dynhost-password>' > secrets/ovh_dynhost_password
+#      # The container runs as 65534:65534 and standalone Compose bind-mounts
+#      # secret files, so make them readable by that numeric identity:
+#      sudo chgrp 65534 secrets/ovh_dynhost_username secrets/ovh_dynhost_password
+#      chmod 640 secrets/ovh_dynhost_*
+#   3. The image below is for github.com/Ghostinoo/ovh-dyndns-manager. Change it
+#      if you publish under another name, or build locally with
+#      `docker build -t ovh-dyndns-manager:local .` and use that image name.
+
+services:
+  dynhost:
+    image: ghcr.io/ghostinoo/ovh-dyndns-manager:latest
+    restart: on-failure:5
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    configs:
+      - source: dynhost_config
+        target: /config/config.yml
+    secrets:
+      - source: ovh_dynhost_username
+        target: /run/secrets/ovh_dynhost_username
+      - source: ovh_dynhost_password
+        target: /run/secrets/ovh_dynhost_password
+    # Optional: override config log_level without editing the file.
+    # command: ["--log-level", "debug"]
+
+configs:
+  dynhost_config:
+    file: ./config.yml
+
+secrets:
+  ovh_dynhost_username:
+    file: ./secrets/ovh_dynhost_username
+  ovh_dynhost_password:
+    file: ./secrets/ovh_dynhost_password

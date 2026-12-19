@@ -1,0 +1,32 @@
+# dynhost configuration.
+#
+# Credentials are intentionally absent from this file. Put the DynHost username
+# and password in Docker secret files (or the files passed with
+# --dynhost-username-file and --dynhost-password-file).
+
+interval: 5m
+timeout: 5s
+consensus_threshold: 2
+log_level: info
+
+dynhost:
+  endpoint: https://www.ovh.com/nic/update
+
+ipv4_services:
+  - https://api.ipify.org
+  - https://ifconfig.me/ip
+  - https://icanhazip.com
+
+ipv6_services:
+  - https://api6.ipify.org
+  - https://ifconfig.co/ip
+
+# Each hostname is the full FQDN to update. families may be [ipv4], [ipv6],
+# or [ipv4, ipv6]; omitting it means both families.
+subdomains:
+  - hostname: home.example.com
+    families: [ipv4, ipv6]
+  - hostname: vpn.example.com
+    families: [ipv4]
+  - hostname: v6only.example.com
+    families: [ipv6]

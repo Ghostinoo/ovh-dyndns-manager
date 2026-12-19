@@ -1,0 +1,11 @@
+# Local Go tooling state
+/.cache/
+
+# Build output and coverage
+/bin/
+/coverage.out
+
+# Local deployment inputs. Never commit real credentials.
+/config.yml
+/secrets/*
+!/secrets/.gitkeep
