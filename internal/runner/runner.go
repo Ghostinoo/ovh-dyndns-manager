@@ -319,7 +319,7 @@ func (r *Runner) logUpdateFailure(hostname string, family config.Family, outcome
 
 	switch {
 	case errors.Is(err, dynhost.ErrAuthentication):
-		r.logger.Error("DynHost authentication failed: check the DynHost username and password secret files", attrs...)
+		r.logger.Error("DynHost authentication failed: check the DynHost username and password secret files and the dynhost.endpoint setting", attrs...)
 	case errors.Is(err, dynhost.ErrHostname):
 		r.logger.Error("DynHost hostname is not associated with the configured credentials: add the hostname to the DynHost credentials in the OVH manager", attrs...)
 	case errors.Is(err, dynhost.ErrAbuse):

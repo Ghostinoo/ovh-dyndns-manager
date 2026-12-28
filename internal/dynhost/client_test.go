@@ -179,6 +179,14 @@ func TestUpdateResponseStatuses(t *testing.T) {
 			wantError:  "authentication",
 		},
 		{
+			name:       "HTTP 401 Unauthorized is an authentication error",
+			httpStatus: http.StatusUnauthorized,
+			body:       `{"class":"Client::Unauthorized","message":"Unauthorized"}`,
+			wantStatus: StatusBadAuth,
+			wantErr:    ErrAuthentication,
+			wantError:  "HTTP status 401 Unauthorized",
+		},
+		{
 			name:       "nohost",
 			httpStatus: http.StatusOK,
 			body:       "nohost\n",

@@ -168,8 +168,12 @@ Authorization: Basic <base64(username:password)>
 ```
 
 Query values are URL-encoded. The default endpoint is
-`https://www.ovh.com/nic/update`. No OVH application key, consumer key, REST API
-client, or `go-ovh` dependency is used.
+`https://dns.eu.ovhapis.com/nic/update`, as documented in the
+[OVHcloud DynHost guide](https://docs.ovhcloud.com/en/guides/web-cloud/domains/dns-dynhost).
+Do not use the legacy `https://www.ovh.com/nic/update` address: OVH moved the
+DynHost API, and the legacy address can reject otherwise valid credentials with
+HTTP 401. No OVH application key, consumer key, REST API client, or `go-ovh`
+dependency is used.
 
 ## CLI reference
 
@@ -202,21 +206,22 @@ Exit status:
 | Code | Meaning |
 | --- | --- |
 | `0` | `--once` cycle completed without update failures, or clean shutdown after `SIGINT`/`SIGTERM`. In `--once`, detection failures, missing services, or missing consensus are warnings and skip updates, so they still return `0`. |
-| `1` | Configuration or secret error, one or more failed DynHost updates in `--once`, or a fatal `badauth`/`abuse` response. |
+| `1` | Configuration or secret error, one or more failed DynHost updates in `--once`, or a fatal authentication (`badauth`/HTTP 401) or `abuse` failure. |
 | `2` | Invalid command-line usage or an invalid `--log-level` override. |
 
 Behavior by mode:
 
-- **`--once`**: performs exactly one cycle. A `badauth` or `abuse` response
-  stops the cycle immediately; `nohost`, transient, and unexpected failures are
-  recorded and the remaining hosts are still attempted, but the process exits
-  `1` because updates failed.
+- **`--once`**: performs exactly one cycle. A `badauth`/HTTP 401 authentication
+  failure or an `abuse` response stops the cycle immediately; `nohost`,
+  transient, and unexpected failures are recorded and the remaining hosts are
+  still attempted, but the process exits `1` because updates failed.
 - **Default daemon mode**: runs a cycle immediately, then once per `interval`.
-  `badauth` and `abuse` stop the updater with exit `1` rather than hammering the
-  endpoint. `nohost`, transient, and unexpected update failures are logged and
-  the loop continues with the next interval. With the example Compose restart
-  policy (`on-failure:5`), Docker retries a failing container at most five
-  times and then stops; fix the secret/config and recreate the service.
+  `badauth`/HTTP 401 authentication failures and `abuse` stop the updater with
+  exit `1` rather than hammering the endpoint. `nohost`, transient, and
+  unexpected update failures are logged and the loop continues with the next
+  interval. With the example Compose restart policy (`on-failure:5`), Docker
+  retries a failing container at most five times and then stops; fix the
+  secret/config and recreate the service.
 - **Signals**: `SIGINT` and `SIGTERM` cancel the context, close/cancel in-flight
   requests, and exit cleanly.
 
@@ -233,7 +238,7 @@ consensus_threshold: 2
 log_level: info
 
 dynhost:
-  endpoint: https://www.ovh.com/nic/update
+  endpoint: https://dns.eu.ovhapis.com/nic/update
 
 ipv4_services:
   - https://api.ipify.org
@@ -259,7 +264,7 @@ subdomains:
 | `timeout` | `5s` | Go duration string, greater than zero. Per-request timeout for each IP detection service. |
 | `consensus_threshold` | `2` | Integer, at least `1`. Minimum number of distinct services that must return the same address. |
 | `log_level` | `info` | One of `debug`, `info`, `warn`, `error` (case-insensitive; stored lowercase). `--log-level` overrides it. |
-| `dynhost.endpoint` | `https://www.ovh.com/nic/update` | Absolute `http` or `https` URL with a host and no embedded credentials. HTTPS is strongly recommended; use HTTP only with a trusted local/test endpoint because Basic Auth credentials are sent with every request. |
+| `dynhost.endpoint` | `https://dns.eu.ovhapis.com/nic/update` | Absolute `http` or `https` URL with a host and no embedded credentials. Use OVH's documented DynHost endpoint; the legacy `https://www.ovh.com/nic/update` address has been reported to return HTTP 401 for valid credentials. HTTPS is strongly recommended; use HTTP only with a trusted local/test endpoint because Basic Auth credentials are sent with every request. |
 | `ipv4_services` | empty | List of absolute HTTPS URLs, no embedded credentials, no duplicates. Empty means IPv4 detection is skipped. |
 | `ipv6_services` | empty | Same as `ipv4_services`, for IPv6. |
 | `subdomains` | required | Non-empty list of objects. Duplicate hostnames (after normalization) are rejected. |
@@ -306,14 +311,16 @@ IP detection and consensus details:
 
 ## DynHost responses and error handling
 
-The first token of the first response line determines the outcome. Matching is
-case-insensitive and at most 1 KiB of the response body is read.
+For successful HTTP responses, the first token of the first response line
+determines the outcome. Matching is case-insensitive and at most 1 KiB of the
+response body is read. OVH instead reports rejected credentials as an HTTP 401
+with a JSON body, which is handled directly as an authentication failure.
 
 | Response | Meaning | Client behavior | Daemon behavior | `--once` exit |
 | --- | --- | --- | --- | --- |
 | `good` | Address updated | Success, no retry | Continue | `0` if nothing else failed |
 | `nochg` | Address already current | Success, no retry | Continue | `0` if nothing else failed |
-| `badauth` | Bad DynHost username/password | Permanent, no retry | Clear error, stop updater with exit `1` | `1` |
+| `badauth` or HTTP 401 Unauthorized | Bad DynHost username/password, or the legacy/wrong endpoint | Authentication failure, no retry | Clear error, stop updater with exit `1` | `1` |
 | `nohost` | Hostname not associated with the DynHost credentials | Permanent for that hostname, no retry | Clear error, continue other hosts and later cycles | `1` (failed update) |
 | `abuse` | Account blocked | Permanent, no retry | Clear error, stop updater with exit `1` | `1` |
 | Unrecognized or empty body | Protocol/configuration problem | No retry | Log and continue next cycle | `1` (failed update) |
@@ -329,10 +336,21 @@ Retry and timeout details for the DynHost client:
 - Each attempt has a 10 s request timeout. The YAML `timeout` setting applies to
   IP detection services, not to DynHost.
 - Transient failures include network/transport errors, response read errors,
-  HTTP 429, and any HTTP 5xx. `badauth`, `nohost`, `abuse`, other non-2xx
-  statuses, and unrecognized response bodies are never retried.
+  HTTP 429, and any HTTP 5xx. `badauth`, HTTP 401, `nohost`, `abuse`, other
+  non-2xx statuses, and unrecognized response bodies are never retried.
 - Errors never contain the DynHost username or password. Credentials are sent
   only in the `Authorization` header; they are not placed in URLs or logs.
+
+If OVH returns HTTP 401:
+
+1. Set `dynhost.endpoint` to OVH's documented URL,
+   `https://dns.eu.ovhapis.com/nic/update`.
+2. Use the DynHost login from **Domains & DNS → DynHost → Logins** (the full
+   login has the form `domain.tld-suffix`), not your OVH account email, and its
+   DynHost password. The login must be authorized for the configured hostnames.
+3. Put only the credential value in each secret file. Trailing whitespace and
+   newlines are trimmed: OVH's API is known to return HTTP 401 if a trailing
+   newline is included in the Basic Auth password, and `dynhost` removes it.
 
 ## Docker image
 
@@ -501,7 +519,7 @@ or live network access are needed. Coverage includes:
 - CLI flag parsing, help/version behavior, usage errors, and startup failures
   (missing/invalid config, credential rejection, missing/empty secrets, bad
   `--log-level`), plus an end-to-end `--once` run against local TLS IP services
-  and a fake DynHost endpoint, including the `badauth` exit path.
+  and a fake DynHost endpoint, including the `badauth` and HTTP 401 exit paths.
 
 ## Project layout
 

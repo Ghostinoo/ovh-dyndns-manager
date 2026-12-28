@@ -25,9 +25,10 @@ const (
 )
 
 var (
-	// ErrAuthentication means DynHost answered badauth. Retrying with the same
-	// credentials cannot succeed.
-	ErrAuthentication = errors.New("DynHost authentication failed (badauth): check the DynHost username and password")
+	// ErrAuthentication means DynHost rejected the credentials (a badauth body
+	// or an HTTP 401 response). Retrying with the same configuration cannot
+	// succeed.
+	ErrAuthentication = errors.New("DynHost authentication failed: check the DynHost username, password, and endpoint")
 	// ErrHostname means DynHost answered nohost. The hostname is not associated
 	// with the DynHost credentials.
 	ErrHostname = errors.New("DynHost hostname is not associated with the configured credentials (nohost)")
@@ -283,6 +284,12 @@ func (c *Client) attempt(ctx context.Context, requestURL string) (Status, int, b
 	if httpStatus == http.StatusTooManyRequests || (httpStatus >= http.StatusInternalServerError && httpStatus <= 599) {
 		return StatusTransient, httpStatus, true, fmt.Errorf("%w: HTTP status %d", ErrTransient, httpStatus)
 	}
+	// OVH's DynHost endpoint reports rejected credentials as HTTP 401 with a
+	// JSON body (for example {"class":"Client::Unauthorized","message":"Unauthorized"})
+	// rather than as the DynDNS "badauth" token. Never retry it.
+	if httpStatus == http.StatusUnauthorized {
+		return StatusBadAuth, httpStatus, false, fmt.Errorf("%w: HTTP status 401 Unauthorized", ErrAuthentication)
+	}
 	if httpStatus < http.StatusOK || httpStatus >= http.StatusMultipleChoices {
 		return StatusUnexpected, httpStatus, false, fmt.Errorf("%w: HTTP status %d", ErrUnexpected, httpStatus)
 	}
@@ -292,7 +299,7 @@ func (c *Client) attempt(ctx context.Context, requestURL string) (Status, int, b
 	case StatusGood, StatusNoChange:
 		return status, httpStatus, false, nil
 	case StatusBadAuth:
-		return status, httpStatus, false, ErrAuthentication
+		return status, httpStatus, false, fmt.Errorf("%w (badauth)", ErrAuthentication)
 	case StatusNoHost:
 		return status, httpStatus, false, ErrHostname
 	case StatusAbuse:

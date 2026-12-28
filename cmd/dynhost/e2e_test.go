@@ -182,7 +182,7 @@ subdomains:
 	usernamePath := writeTestFile(t, "username", e2eUsername+"\n")
 	passwordPath := writeTestFile(t, "password", e2ePassword+"\n")
 
-	newDynHostServer := func(response string) (*httptest.Server, chan dynHostRequest) {
+	newDynHostServerWithStatus := func(status int, response string) (*httptest.Server, chan dynHostRequest) {
 		requests := make(chan dynHostRequest, 16)
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			user, pass, ok := r.BasicAuth()
@@ -196,10 +196,14 @@ subdomains:
 				pass:     pass,
 				hasAuth:  ok,
 			}
+			w.WriteHeader(status)
 			io.WriteString(w, response)
 		}))
 		t.Cleanup(server.Close)
 		return server, requests
+	}
+	newDynHostServer := func(response string) (*httptest.Server, chan dynHostRequest) {
+		return newDynHostServerWithStatus(http.StatusOK, response)
 	}
 
 	t.Run("successful cycle updates each configured family", func(t *testing.T) {
@@ -310,6 +314,56 @@ subdomains:
 		for _, wantLog := range []string{
 			"DynHost authentication failed",
 			"status=badauth",
+			"update cycle stopped by a fatal DynHost error",
+			"fatal DynHost error",
+		} {
+			if !strings.Contains(logText, wantLog) {
+				t.Errorf("stdout does not contain %q\nstdout:\n%s", wantLog, logText)
+			}
+		}
+		for _, secret := range []string{e2eUsername, e2ePassword} {
+			if strings.Contains(logText, secret) {
+				t.Errorf("stdout leaked a credential value")
+			}
+		}
+	})
+
+	t.Run("OVH-style HTTP 401 is reported as a fatal authentication error", func(t *testing.T) {
+		dynHostServer, requests := newDynHostServerWithStatus(
+			http.StatusUnauthorized,
+			`{"class":"Client::Unauthorized","message":"Unauthorized"}`,
+		)
+		configPath := writeTestFile(t, "config.yml", configForEndpoint(dynHostServer.URL+"/nic/update"))
+
+		var stdout, stderr bytes.Buffer
+		code := run([]string{
+			"--once",
+			"--config", configPath,
+			"--dynhost-username-file", usernamePath,
+			"--dynhost-password-file", passwordPath,
+		}, &stdout, &stderr)
+
+		if code != 1 {
+			t.Fatalf("run() = %d, want 1\nstdout:\n%s\nstderr:\n%s", code, stdout.String(), stderr.String())
+		}
+		if stderr.Len() != 0 {
+			t.Errorf("stderr = %q, want empty", stderr.String())
+		}
+
+		close(requests)
+		var got []dynHostRequest
+		for request := range requests {
+			got = append(got, request)
+		}
+		if len(got) != 1 {
+			t.Errorf("DynHost requests = %+v, want exactly 1 (no retry and no later host after HTTP 401)", got)
+		}
+
+		logText := stdout.String()
+		for _, wantLog := range []string{
+			"DynHost authentication failed",
+			"status=badauth",
+			"http_status=401",
 			"update cycle stopped by a fatal DynHost error",
 			"fatal DynHost error",
 		} {

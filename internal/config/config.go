@@ -35,7 +35,7 @@ const (
 	// DefaultLogLevel is the log level when log_level is omitted.
 	DefaultLogLevel = "info"
 	// DefaultDynHostEndpoint is the OVH DynHost update endpoint.
-	DefaultDynHostEndpoint = "https://www.ovh.com/nic/update"
+	DefaultDynHostEndpoint = "https://dns.eu.ovhapis.com/nic/update"
 )
 
 // DynHost holds the settings for the DynHost HTTP client.

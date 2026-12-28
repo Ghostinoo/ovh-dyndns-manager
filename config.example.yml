@@ -10,7 +10,7 @@ consensus_threshold: 2
 log_level: info
 
 dynhost:
-  endpoint: https://www.ovh.com/nic/update
+  endpoint: https://dns.eu.ovhapis.com/nic/update
 
 ipv4_services:
   - https://api.ipify.org
